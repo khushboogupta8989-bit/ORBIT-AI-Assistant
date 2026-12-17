@@ -13,6 +13,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const newChatBtn = document.getElementById("newChatBtn");
     const historyList = document.getElementById("historyList");
     const mobileMenuBtn = document.getElementById("mobileMenuBtn");
+    const sidebarBackdrop = document.getElementById("sidebarBackdrop");
 
     let currentSessionId = null;
     let isSending = false;
@@ -40,7 +41,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function loadTheme() {
-        const savedTheme = localStorage.getItem("orbit-theme") || "light";
+        const savedTheme = localStorage.getItem("orbit-theme") || "dark";
         applyTheme(savedTheme);
     }
 
@@ -101,29 +102,89 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function showWelcomeScreen() {
-        welcomeScreen.style.display = "flex";
+        welcomeScreen.style.display = "grid";
     }
 
     function scrollToBottom() {
         chatScrollArea.scrollTop = chatScrollArea.scrollHeight;
     }
 
-    function addUserMessage(content) {
+    function parseMessageDate(timestamp) {
+        if (timestamp instanceof Date) {
+            return timestamp;
+        }
+
+        const value = String(timestamp || "").trim();
+        const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)
+            ? `${value.replace(" ", "T")}Z`
+            : value;
+        const date = normalized ? new Date(normalized) : new Date();
+
+        return Number.isNaN(date.getTime()) ? new Date() : date;
+    }
+
+    function addMessageMeta(container, role, timestamp) {
+        const date = parseMessageDate(timestamp);
+        const meta = document.createElement("div");
+        meta.className = "message-meta";
+
+        const author = document.createElement("span");
+        author.className = "message-author";
+        author.textContent = role === "assistant" ? "ORBIT" : "YOU";
+
+        const time = document.createElement("time");
+        time.className = "message-time";
+        time.dateTime = date.toISOString();
+        time.textContent = new Intl.DateTimeFormat(undefined, {
+            hour: "numeric",
+            minute: "2-digit"
+        }).format(date);
+
+        meta.append(author, time);
+        container.appendChild(meta);
+    }
+
+    function addUserMessage(content, timestamp = new Date()) {
         hideWelcomeScreen();
 
-        const message = document.createElement("div");
-        message.className = "user-message";
-        message.textContent = content;
+        const message = document.createElement("article");
+        message.className = "message-row user-message";
+
+        const avatar = document.createElement("span");
+        avatar.className = "message-avatar user-avatar";
+        avatar.setAttribute("aria-hidden", "true");
+        avatar.textContent = "Y";
+
+        const body = document.createElement("div");
+        body.className = "message-body";
+        addMessageMeta(body, "user", timestamp);
+
+        const bubble = document.createElement("div");
+        bubble.className = "message-bubble";
+        bubble.textContent = content;
+
+        body.appendChild(bubble);
+        message.append(avatar, body);
 
         messagesContainer.appendChild(message);
         scrollToBottom();
     }
 
-    function addBotMessage(content) {
+    function addBotMessage(content, timestamp = new Date()) {
         hideWelcomeScreen();
 
-        const message = document.createElement("div");
-        message.className = "bot-message";
+        const message = document.createElement("article");
+        message.className = "message-row bot-message";
+
+        const avatar = document.createElement("span");
+        avatar.className = "message-avatar assistant-avatar";
+        avatar.setAttribute("aria-hidden", "true");
+        avatar.innerHTML =
+            '<span class="avatar-orbit"></span><span class="avatar-core"></span>';
+
+        const body = document.createElement("div");
+        body.className = "message-body";
+        addMessageMeta(body, "assistant", timestamp);
 
         const messageContent = document.createElement("div");
         messageContent.className = "message-content";
@@ -133,30 +194,33 @@ document.addEventListener("DOMContentLoaded", () => {
         actions.className = "message-actions";
 
         const copyButton = document.createElement("button");
-        copyButton.className = "copy-btn";
+        copyButton.className = "copy-btn response-copy-btn";
         copyButton.type = "button";
+        copyButton.setAttribute("aria-label", "Copy response");
         copyButton.innerHTML =
-            '<i class="fa-regular fa-copy"></i> Copy response';
+            '<i class="fa-regular fa-copy" aria-hidden="true"></i><span>Copy response</span>';
 
         copyButton.addEventListener("click", async () => {
             try {
                 await navigator.clipboard.writeText(String(content));
                 copyButton.innerHTML =
-                    '<i class="fa-solid fa-check"></i> Copied';
+                    '<i class="fa-solid fa-check" aria-hidden="true"></i><span>Copied</span>';
+                copyButton.setAttribute("aria-label", "Response copied");
 
                 setTimeout(() => {
                     copyButton.innerHTML =
-                        '<i class="fa-regular fa-copy"></i> Copy response';
+                        '<i class="fa-regular fa-copy" aria-hidden="true"></i><span>Copy response</span>';
+                    copyButton.setAttribute("aria-label", "Copy response");
                 }, 1500);
             } catch {
                 copyButton.textContent = "Copy unavailable";
+                copyButton.setAttribute("aria-label", "Copy unavailable");
             }
         });
 
         actions.appendChild(copyButton);
-
-        message.appendChild(messageContent);
-        message.appendChild(actions);
+        body.append(messageContent, actions);
+        message.append(avatar, body);
 
         messagesContainer.appendChild(message);
 
@@ -166,23 +230,27 @@ document.addEventListener("DOMContentLoaded", () => {
             if (!code) return;
 
             const codeButton = document.createElement("button");
-            codeButton.className = "copy-btn";
+            codeButton.className = "copy-btn code-copy-btn";
             codeButton.type = "button";
+            codeButton.setAttribute("aria-label", "Copy code");
             codeButton.innerHTML =
-                '<i class="fa-regular fa-copy"></i> Copy code';
+                '<i class="fa-regular fa-copy" aria-hidden="true"></i><span>Copy code</span>';
 
             codeButton.addEventListener("click", async () => {
                 try {
                     await navigator.clipboard.writeText(code.innerText);
                     codeButton.innerHTML =
-                        '<i class="fa-solid fa-check"></i> Copied';
+                        '<i class="fa-solid fa-check" aria-hidden="true"></i><span>Copied</span>';
+                    codeButton.setAttribute("aria-label", "Code copied");
 
                     setTimeout(() => {
                         codeButton.innerHTML =
-                            '<i class="fa-regular fa-copy"></i> Copy code';
+                            '<i class="fa-regular fa-copy" aria-hidden="true"></i><span>Copy code</span>';
+                        codeButton.setAttribute("aria-label", "Copy code");
                     }, 1500);
                 } catch {
                     codeButton.textContent = "Copy unavailable";
+                    codeButton.setAttribute("aria-label", "Copy unavailable");
                 }
             });
 
@@ -191,28 +259,30 @@ document.addEventListener("DOMContentLoaded", () => {
 
         scrollToBottom();
     }
+    function showTypingIndicator() {
+        removeTypingIndicator();
 
+        const indicator = document.createElement("div");
+        indicator.className = "typing-indicator";
+        indicator.id = "typingIndicator";
+        indicator.setAttribute("aria-label", "ORBIT is thinking");
 
-function showTypingIndicator() {
-    removeTypingIndicator();
+        indicator.innerHTML = `
+            <span class="message-avatar assistant-avatar" aria-hidden="true">
+                <span class="avatar-orbit"></span>
+                <span class="avatar-core"></span>
+            </span>
+            <span class="typing-copy">
+                <span class="message-author">ORBIT</span>
+                <span class="typing-dots" aria-hidden="true">
+                    <span></span><span></span><span></span>
+                </span>
+            </span>
+        `;
 
-    const indicator = document.createElement("div");
-    indicator.className = "typing-indicator";
-    indicator.id = "typingIndicator";
-
-    indicator.innerHTML = `
-        <div class="typing-dots">
-            <span></span>
-            <span></span>
-            <span></span>
-        </div>
-        <span class="typing-text">ORBIT is thinking...</span>
-    `;
-
-    messagesContainer.appendChild(indicator);
-    scrollToBottom();
-}
-
+        messagesContainer.appendChild(indicator);
+        scrollToBottom();
+    }
 
     function removeTypingIndicator() {
         const indicator = document.getElementById("typingIndicator");
@@ -330,7 +400,7 @@ function showTypingIndicator() {
             item.classList.remove("active");
         });
 
-        document.body.classList.remove("sidebar-open");
+        closeSidebar();
     }
 
     newChatBtn.addEventListener("click", startNewChat);
@@ -363,7 +433,11 @@ function showTypingIndicator() {
 
             if (!sessions.length) {
                 historyList.innerHTML =
-                    '<p class="history-empty">Your conversations will appear here.</p>';
+                    '<div class="history-empty">' +
+                    '<span class="history-empty-mark" aria-hidden="true">—</span>' +
+                    '<span>No conversations yet</span>' +
+                    '<small>Your recent threads will live here.</small>' +
+                    '</div>';
                 return;
             }
 
@@ -371,9 +445,9 @@ function showTypingIndicator() {
                 const sessionId = session.session_id ?? session.id;
                 if (!sessionId) return;
 
-const item = document.createElement("div");
-item.className = "history-item";
-item.dataset.sessionId = String(sessionId);
+                const item = document.createElement("div");
+                item.className = "history-item";
+                item.dataset.sessionId = String(sessionId);
 
                 if (String(sessionId) === String(currentSessionId)) {
                     item.classList.add("active");
@@ -393,8 +467,12 @@ item.dataset.sessionId = String(sessionId);
                 deleteButton.type = "button";
                 deleteButton.className = "delete-chat-btn";
                 deleteButton.title = "Delete conversation";
+                deleteButton.setAttribute(
+                    "aria-label",
+                    `Delete conversation: ${title.textContent}`
+                );
                 deleteButton.innerHTML =
-                    '<i class="fa-regular fa-trash-can"></i>';
+                    '<i class="fa-regular fa-trash-can" aria-hidden="true"></i>';
 
                 deleteButton.addEventListener("click", event => {
                     event.stopPropagation();
@@ -430,17 +508,30 @@ item.dataset.sessionId = String(sessionId);
             const chatMessages = data.messages || data.history || [];
 
             chatMessages.forEach(message => {
+                if (
+                    Object.prototype.hasOwnProperty.call(message, "user_message") ||
+                    Object.prototype.hasOwnProperty.call(message, "bot_reply")
+                ) {
+                    if (message.user_message) {
+                        addUserMessage(message.user_message, message.created_at);
+                    }
+                    if (message.bot_reply) {
+                        addBotMessage(message.bot_reply, message.created_at);
+                    }
+                    return;
+                }
+
                 const role = String(message.role || message.sender || "").toLowerCase();
                 const content = message.content ?? message.message ?? message.text ?? "";
 
                 if (role === "user" || role === "human") {
-                    addUserMessage(content);
+                    addUserMessage(content, message.created_at);
                 } else if (
                     role === "assistant" ||
                     role === "bot" ||
                     role === "ai"
                 ) {
-                    addBotMessage(content);
+                    addBotMessage(content, message.created_at);
                 }
             });
 
@@ -449,13 +540,12 @@ item.dataset.sessionId = String(sessionId);
             });
 
             const selected = [...historyList.children].find(item => {
-                const button = item.querySelector(".history-title");
-                return button && button.dataset.sessionId === String(sessionId);
+                return item.dataset.sessionId === String(sessionId);
             });
 
             if (selected) selected.classList.add("active");
 
-            document.body.classList.remove("sidebar-open");
+            closeSidebar();
             scrollToBottom();
 
         } catch (error) {
@@ -494,11 +584,17 @@ item.dataset.sessionId = String(sessionId);
        HISTORY NAVIGATION
     ===================================== */
 
+    function closeSidebar() {
+        document.body.classList.remove("sidebar-open");
+        mobileMenuBtn.setAttribute("aria-expanded", "false");
+        mobileMenuBtn.setAttribute("aria-label", "Open navigation");
+    }
+
     document.getElementById("chatHistoryLink")
         .addEventListener("click", event => {
             event.preventDefault();
             loadHistory();
-            document.body.classList.remove("sidebar-open");
+            closeSidebar();
         });
 
     /* =====================================
@@ -506,9 +602,19 @@ item.dataset.sessionId = String(sessionId);
     ===================================== */
 
     mobileMenuBtn.addEventListener("click", () => {
-        document.body.classList.toggle("sidebar-open");
+        const isOpen = document.body.classList.toggle("sidebar-open");
+        mobileMenuBtn.setAttribute("aria-expanded", String(isOpen));
+        mobileMenuBtn.setAttribute(
+            "aria-label",
+            isOpen ? "Close navigation" : "Open navigation"
+        );
     });
 
+    sidebarBackdrop.addEventListener("click", closeSidebar);
+
+    document.addEventListener("keydown", event => {
+        if (event.key === "Escape") closeSidebar();
+    });
     /* =====================================
        INITIALIZE
     ===================================== */
