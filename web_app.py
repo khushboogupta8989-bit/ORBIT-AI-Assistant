@@ -1,5 +1,9 @@
 
-from flask import Flask, render_template, request, jsonify
+import os
+from uuid import uuid4
+
+from dotenv import load_dotenv
+from flask import Flask, jsonify, render_template, request, session
 
 from bot.assistant import process_message
 
@@ -12,9 +16,33 @@ from database.db import (
     delete_chat_session
 )
 
+load_dotenv()
+
 web_app = Flask(__name__)
 
-USER_ID = "website_user"
+SECRET_KEY = os.getenv("FLASK_SECRET_KEY")
+if not SECRET_KEY:
+    raise RuntimeError("FLASK_SECRET_KEY must be configured.")
+
+web_app.config.update(
+    SECRET_KEY=SECRET_KEY,
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=(
+        os.getenv("SESSION_COOKIE_SECURE", "false").lower() == "true"
+    ),
+)
+
+
+def get_visitor_id():
+    visitor_id = session.get("visitor_id")
+
+    if not isinstance(visitor_id, str):
+        visitor_id = str(uuid4())
+        session["visitor_id"] = visitor_id
+        session.permanent = True
+
+    return visitor_id
 
 
 # ==========================================
@@ -33,7 +61,7 @@ def home():
 @web_app.route("/new-chat", methods=["POST"])
 def new_chat():
     try:
-        session_id = create_chat_session(USER_ID)
+        session_id = create_chat_session(get_visitor_id())
 
         return jsonify({
             "success": True,
@@ -66,12 +94,14 @@ def chat():
         }), 400
 
     try:
+        visitor_id = get_visitor_id()
+
         # Create a session if one was not supplied
         if not session_id:
-            session_id = create_chat_session(USER_ID)
+            session_id = create_chat_session(visitor_id)
 
         # Verify that the session belongs to this website user
-        sessions = get_chat_sessions(USER_ID)
+        sessions = get_chat_sessions(visitor_id)
 
         if not any(s["session_id"] == session_id for s in sessions):
             return jsonify({
@@ -79,14 +109,14 @@ def chat():
             }), 404
 
         result = process_message(
-            user_id=USER_ID,
+            user_id=visitor_id,
             message=message
         )
 
         reply = result["reply"]
 
         save_conversation(
-            user_id=USER_ID,
+            user_id=visitor_id,
             message=message,
             reply=reply,
             channel_id="website",
@@ -115,7 +145,7 @@ def chat():
 def history():
 
     try:
-        sessions = get_chat_sessions(USER_ID)
+        sessions = get_chat_sessions(get_visitor_id())
 
         return jsonify({
             "success": True,
@@ -138,15 +168,17 @@ def history():
 def open_chat(session_id):
 
     try:
+        visitor_id = get_visitor_id()
+
         # Check that this session belongs to the website user
-        sessions = get_chat_sessions(USER_ID)
+        sessions = get_chat_sessions(visitor_id)
 
         if not any(s["session_id"] == session_id for s in sessions):
             return jsonify({
                 "error": "Chat not found."
             }), 404
 
-        messages = get_chat_messages(USER_ID, session_id)
+        messages = get_chat_messages(visitor_id, session_id)
 
         return jsonify({
             "success": True,
@@ -170,7 +202,7 @@ def open_chat(session_id):
 def remove_chat(session_id):
 
     try:
-        deleted = delete_chat_session(USER_ID, session_id)
+        deleted = delete_chat_session(get_visitor_id(), session_id)
 
         if not deleted:
             return jsonify({
